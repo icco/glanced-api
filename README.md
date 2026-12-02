@@ -38,7 +38,7 @@ printf '%s\n' 'correct horse battery staple' | docker run -i -e DATABASE_URL=pos
 - `DELETE /v1/lines/{id}`
 - `POST /v1/carry-over` `{from_card_id, to_date, line_ids}` returns `{lines}`
 
-Authenticated routes take `Authorization: Bearer <token>`. The design lives in [icco/glanced](https://github.com/icco/glanced/blob/main/docs/superpowers/specs/2026-11-12-analog-rewrite-design.md). The card routes serve the [web UI](https://github.com/icco/glanced/blob/main/docs/superpowers/specs/2026-12-02-web-ui-design.md) and return `{error}` with 400, 404, or 409.
+Authenticated routes take `Authorization: Bearer <token>`. The card routes serve [glanced-web](https://github.com/icco/glanced-web) and return `{error}` with 400, 404, or 409.
 
 ## Develop
 
