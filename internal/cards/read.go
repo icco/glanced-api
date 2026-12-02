@@ -139,8 +139,11 @@ func Archive(ctx context.Context, g *gorm.DB, userID, before string, limit int) 
 		return nil, false, fmt.Errorf("load archive: %w", err)
 	}
 	more = len(scanned) > limit
-	rows = make([]ArchiveRow, 0, min(len(scanned), limit))
-	for _, s := range scanned[:min(len(scanned), limit)] {
+	if more {
+		scanned = scanned[:limit]
+	}
+	rows = make([]ArchiveRow, 0, len(scanned))
+	for _, s := range scanned {
 		rows = append(rows, ArchiveRow{Card: s.Card, Done: s.Done, Total: s.Total})
 	}
 	return rows, more, nil
