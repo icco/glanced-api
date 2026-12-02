@@ -31,9 +31,9 @@ func fullCard(id string) []db.Line {
 	return lines
 }
 
-func pulled(t *testing.T, g *gorm.DB, user string) syncer.Page {
+func pulled(t *testing.T, g *gorm.DB) syncer.Page {
 	t.Helper()
-	p, err := syncer.Pull(ctx, g, user, 0, 1000)
+	p, err := syncer.Pull(ctx, g, ada, 0, 1000)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestAddLineCreatesCard(t *testing.T) {
 	if _, err := cards.AddLine(ctx, g, ada, "today:2026-12-02", "Ship the PR", nil, now); err != nil {
 		t.Fatal(err)
 	}
-	p := pulled(t, g, ada)
+	p := pulled(t, g)
 	if len(p.Cards) != 1 || p.Cards[0].ID != "today:2026-12-02" || p.Cards[0].CardSignal != 0 || p.Cards[0].DeviceID != "web" {
 		t.Errorf("cards = %+v", p.Cards)
 	}
@@ -188,7 +188,7 @@ func TestUpdateLineAfterFutureClock(t *testing.T) {
 	if err != nil || l.UpdatedAtMs != 9_000_001 {
 		t.Fatalf("line = %+v, %v", l, err)
 	}
-	p := pulled(t, g, ada)
+	p := pulled(t, g)
 	if len(p.Lines) != 1 || p.Lines[0].Text != "Do taxes" {
 		t.Errorf("pulled = %+v", p.Lines)
 	}
@@ -218,7 +218,7 @@ func TestDeleteLine(t *testing.T) {
 	if err != nil || len(got.Lines) != 0 {
 		t.Errorf("lines = %+v, %v", got.Lines, err)
 	}
-	p := pulled(t, g, ada)
+	p := pulled(t, g)
 	if len(p.Lines) != 1 || !p.Lines[0].Deleted {
 		t.Errorf("pulled = %+v", p.Lines)
 	}
