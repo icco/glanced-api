@@ -194,3 +194,20 @@ func TestCardRoutesNeedAuth(t *testing.T) {
 		}
 	}
 }
+
+func TestCardRoutesPercentInLineID(t *testing.T) {
+	ts, tok := setup(t)
+	push := `{"device_id":"dev-a","cards":[{"id":"next","kind":"next","date":null,"card_signal":0,"updated_at":100,"device_id":"dev-a","deleted":false}],"lines":[{"id":"task%20one","card_id":"next","position":0,"text":"Email Ada","signal":"empty","migrated_to":null,"updated_at":100,"device_id":"dev-a","deleted":false}]}`
+	if res := do(t, ts, http.MethodPost, "/v1/sync/push", tok, push); res.code != http.StatusOK {
+		t.Fatalf("push = %d %s", res.code, res.body)
+	}
+	if res := do(t, ts, http.MethodPatch, "/v1/lines/task%2520one", tok, `{"signal":"half"}`); res.code != http.StatusOK {
+		t.Fatalf("patch = %d %s", res.code, res.body)
+	}
+	res := do(t, ts, http.MethodGet, "/v1/cards/next", tok, "")
+	var c cards.CardLines
+	res.decode(t, &c)
+	if len(c.Lines) != 1 || c.Lines[0].ID != "task%20one" || c.Lines[0].Signal != "half" {
+		t.Errorf("next = %+v", c.Lines)
+	}
+}

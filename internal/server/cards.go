@@ -44,6 +44,10 @@ func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 // pathID returns the {id} segment, unescaped so that clients may send
 // "today%3A2026-12-02".
 func pathID(w http.ResponseWriter, r *http.Request) (string, bool) {
+	// chi matches on RawPath when it is set, so only then is the param still escaped.
+	if r.URL.RawPath == "" {
+		return chi.URLParam(r, "id"), true
+	}
 	id, err := url.PathUnescape(chi.URLParam(r, "id"))
 	if err != nil {
 		fail(w, r, http.StatusBadRequest, "invalid id")
