@@ -28,8 +28,17 @@ printf '%s\n' 'correct horse battery staple' | docker run -i -e DATABASE_URL=pos
 - `POST /v1/auth/logout`
 - `POST /v1/sync/push` `{device_id, cards, lines}` returns `{accepted}`
 - `GET /v1/sync/pull?cursor=N&limit=M` returns `{cards, lines, cursor, more}`
+- `GET /v1/board?date=YYYY-MM-DD` returns `{today, next, someday, carry_over}`
+- `GET /v1/archive?before=YYYY-MM-DD&limit=N` returns `{cards, more}`
+- `GET /v1/cards/{id}` returns `{card, lines}`
+- `POST /v1/cards/{id}/lines` `{text, position?}` returns the new line
+- `PUT /v1/cards/{id}/signal` `{card_signal}` returns the card
+- `PATCH /v1/lines/{id}` `{text?, signal?}` returns the line
+- `POST /v1/lines/{id}/move` `{card_id}` returns the line
+- `DELETE /v1/lines/{id}`
+- `POST /v1/carry-over` `{from_card_id, to_date, line_ids}` returns `{lines}`
 
-Authenticated routes take `Authorization: Bearer <token>`. The design lives in [icco/glanced](https://github.com/icco/glanced/blob/main/docs/superpowers/specs/2026-11-12-analog-rewrite-design.md).
+Authenticated routes take `Authorization: Bearer <token>`. The card routes serve [glanced-web](https://github.com/icco/glanced-web) and return `{error}` with 400, 404, or 409.
 
 ## Develop
 

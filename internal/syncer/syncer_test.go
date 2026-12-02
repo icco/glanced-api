@@ -281,3 +281,64 @@ func TestDeviceTieBreakIsBytewise(t *testing.T) {
 		t.Errorf("text = %q, want bytewise winner \"a\"", got)
 	}
 }
+
+func save(t *testing.T, g *gorm.DB, fn func(tx *gorm.DB) (bool, error)) bool {
+	t.Helper()
+	var ok bool
+	err := g.Transaction(func(tx *gorm.DB) error {
+		var err error
+		ok, err = fn(tx)
+		return err
+	})
+	if err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	return ok
+}
+
+func TestSaveLineIsPulled(t *testing.T) {
+	g := newDB(t)
+	l := line("l1", "Write the analytical engine notes", 100, "web")
+	l.UserID = alice
+	if !save(t, g, func(tx *gorm.DB) (bool, error) { return syncer.SaveLine(tx, &l) }) {
+		t.Fatal("not accepted")
+	}
+	p, err := syncer.Pull(context.Background(), g, alice, 0, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Lines) != 1 || p.Lines[0].ID != "l1" || p.Cursor <= 0 {
+		t.Errorf("pull = %+v", p)
+	}
+}
+
+func TestSaveLineOlderIsRejected(t *testing.T) {
+	g := newDB(t)
+	first := line("l1", "first", 200, "web")
+	first.UserID = alice
+	save(t, g, func(tx *gorm.DB) (bool, error) { return syncer.SaveLine(tx, &first) })
+	older := line("l1", "older", 100, "web")
+	older.UserID = alice
+	if save(t, g, func(tx *gorm.DB) (bool, error) { return syncer.SaveLine(tx, &older) }) {
+		t.Error("older row accepted")
+	}
+	if got := storedL1(t, g).Text; got != "first" {
+		t.Errorf("text = %q", got)
+	}
+}
+
+func TestSaveCardIsPulled(t *testing.T) {
+	g := newDB(t)
+	c := card("next", 100)
+	c.UserID = alice
+	if !save(t, g, func(tx *gorm.DB) (bool, error) { return syncer.SaveCard(tx, &c) }) {
+		t.Fatal("not accepted")
+	}
+	p, err := syncer.Pull(context.Background(), g, alice, 0, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Cards) != 1 || p.Cards[0].ID != "next" || p.Cursor <= 0 {
+		t.Errorf("pull = %+v", p)
+	}
+}

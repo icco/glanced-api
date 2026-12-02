@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"go.uber.org/zap"
+	"gorm.io/gorm"
 
 	"go.icco.me/glanced-api/internal/auth"
 	"go.icco.me/glanced-api/internal/db"
@@ -38,19 +39,30 @@ func (r result) decode(t *testing.T, v any) {
 
 func setup(t *testing.T) (*httptest.Server, string) {
 	t.Helper()
+	ts, token, _ := setupDB(t)
+	return ts, token
+}
+
+func setupDB(t *testing.T) (*httptest.Server, string, *gorm.DB) {
+	t.Helper()
 	g := dbtest.New(t)
 	if _, err := auth.CreateUser(context.Background(), g, "ada@example.com", pw); err != nil {
 		t.Fatal(err)
 	}
 	ts := httptest.NewServer(server.New(g, zap.NewNop()))
 	t.Cleanup(ts.Close)
-	res := do(t, ts, http.MethodPost, "/v1/auth/login", "", `{"email":"ada@example.com","password":"`+pw+`"}`)
+	return ts, login(t, ts, "ada@example.com"), g
+}
+
+func login(t *testing.T, ts *httptest.Server, email string) string {
+	t.Helper()
+	res := do(t, ts, http.MethodPost, "/v1/auth/login", "", `{"email":"`+email+`","password":"`+pw+`"}`)
 	if res.code != http.StatusOK {
 		t.Fatalf("login = %d", res.code)
 	}
 	var out struct{ Token string }
 	res.decode(t, &out)
-	return ts, out.Token
+	return out.Token
 }
 
 func do(t *testing.T, ts *httptest.Server, method, path, token, body string) result {

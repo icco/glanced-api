@@ -62,6 +62,22 @@ func Push(ctx context.Context, g *gorm.DB, userID string, cards []db.Card, lines
 	return accepted, nil
 }
 
+// SaveCard stores c inside tx under the same last-write-wins rule as Push,
+// giving it a new server_seq, and reports whether it was accepted. The
+// caller sets UserID, UpdatedAtMs, and DeviceID.
+func SaveCard(tx *gorm.DB, c *db.Card) (bool, error) {
+	n, err := upsert(tx, "cards", c, &c.ServerSeq)
+	return n == 1, err
+}
+
+// SaveLine stores l inside tx under the same last-write-wins rule as Push,
+// giving it a new server_seq, and reports whether it was accepted. The
+// caller sets UserID, UpdatedAtMs, and DeviceID.
+func SaveLine(tx *gorm.DB, l *db.Line) (bool, error) {
+	n, err := upsert(tx, "lines", l, &l.ServerSeq)
+	return n == 1, err
+}
+
 // upsert reserves a sequence number for a new row and stores it.
 func upsert(tx *gorm.DB, table string, row any, seq *int64) (int, error) {
 	if err := reserve(tx, seq); err != nil {
