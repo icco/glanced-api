@@ -55,7 +55,7 @@ func do(t *testing.T, h http.Handler, method, path, cookie string, form url.Valu
 func signup(t *testing.T, h http.Handler) string {
 	t.Helper()
 	res := do(t, h, http.MethodPost, "/signup", "", url.Values{"email": {"ada@example.com"}, "password": {pw}})
-	if res.code != http.StatusSeeOther || res.location != "/account" || res.cookie == nil {
+	if res.code != http.StatusSeeOther || res.location != "/" || res.cookie == nil {
 		t.Fatalf("signup = %d %q cookie=%v body=%s", res.code, res.location, res.cookie, res.body)
 	}
 	if !res.cookie.HttpOnly || !res.cookie.Secure || res.cookie.SameSite != http.SameSiteLaxMode {
@@ -73,7 +73,7 @@ func setup(t *testing.T) (*gorm.DB, http.Handler) {
 func TestPagesRender(t *testing.T) {
 	_, h := setup(t)
 	for _, p := range []string{"/signup", "/login"} {
-		if res := do(t, h, http.MethodGet, p, "", nil); res.code != http.StatusOK || !strings.Contains(res.body, "<form") {
+		if res := do(t, h, http.MethodGet, p, "", nil); res.code != http.StatusOK || !strings.Contains(res.body, "<form") || !strings.Contains(res.body, `<a href="/" class="brand">Glanced</a>`) {
 			t.Errorf("%s = %d", p, res.code)
 		}
 	}
@@ -115,8 +115,8 @@ func TestLogin(t *testing.T) {
 		t.Errorf("bad login = %d %s", bad.code, bad.body)
 	}
 	good := do(t, h, http.MethodPost, "/login", "", url.Values{"email": {"ada@example.com"}, "password": {pw}})
-	if good.code != http.StatusSeeOther || good.cookie == nil {
-		t.Errorf("good login = %d", good.code)
+	if good.code != http.StatusSeeOther || good.location != "/" || good.cookie == nil {
+		t.Errorf("good login = %d %q", good.code, good.location)
 	}
 }
 
@@ -303,6 +303,30 @@ func TestClientIP(t *testing.T) {
 		got, err := web.ClientIP(req)
 		if err != nil || got != tc.want {
 			t.Errorf("%s: got %q %v, want %q", name, got, err, tc.want)
+		}
+	}
+}
+
+func TestThemeCookie(t *testing.T) {
+	_, h := setup(t)
+	for cookie, want := range map[string]string{
+		"theme=dark":     `data-theme="dark"`,
+		"theme=light":    `data-theme="light"`,
+		"theme=<script>": "",
+		"":               "",
+	} {
+		req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/login", nil)
+		if cookie != "" {
+			req.Header.Set("Cookie", cookie)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		body := rec.Body.String()
+		if want != "" && !strings.Contains(body, want) {
+			t.Errorf("%q: missing %s", cookie, want)
+		}
+		if want == "" && strings.Contains(body, `data-theme="`) {
+			t.Errorf("%q: unexpected data-theme attribute", cookie)
 		}
 	}
 }

@@ -1,28 +1,68 @@
 {{define "layout"}}<!doctype html>
-<html lang="en">
+<html lang="en"{{with .Theme}} data-theme="{{.}}"{{end}}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Title}} - Glanced</title>
 <style>
-body { font-family: "Avenir Next", Avenir, -apple-system, system-ui, sans-serif; font-size: 16px; line-height: 1.5; color: #2b2b2b; background: #faf8f3; margin: 0; }
-main { max-width: 800px; margin: 0 auto; padding: 2rem 1rem; }
+:root {
+  color-scheme: light;
+  --bg: oklch(95.127% 0.007 260.731);
+  --fg: oklch(32.437% 0.022 264.182);
+  --border: oklch(89.925% 0.016 262.749);
+  --accent: oklch(59.435% 0.077 254.027);
+  --error: oklch(60.61% 0.12 15.341);
+  --notice: oklch(76.827% 0.074 131.063);
+  --on-accent: oklch(11.887% 0.015 254.027);
+  --radius-field: 0.25rem;
+  --radius-box: 0.5rem;
+}
+[data-theme=dark] {
+  color-scheme: dark;
+  --bg: oklch(32.44% 0.0229 264.18);
+  --fg: oklch(95.13% 0.0074 260.73);
+  --border: oklch(41.57% 0.0324 264.13);
+  --accent: oklch(69.65% 0.0591 248.69);
+  --error: oklch(60.61% 0.1206 15.34);
+  --notice: oklch(76.83% 0.0749 131.06);
+  --on-accent: oklch(15.492% 0.012 217.469);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme=light]) {
+    color-scheme: dark;
+    --bg: oklch(32.44% 0.0229 264.18);
+    --fg: oklch(95.13% 0.0074 260.73);
+    --border: oklch(41.57% 0.0324 264.13);
+    --accent: oklch(69.65% 0.0591 248.69);
+    --error: oklch(60.61% 0.1206 15.34);
+    --notice: oklch(76.83% 0.0749 131.06);
+    --on-accent: oklch(15.492% 0.012 217.469);
+  }
+}
+body { font-family: "Avenir Next", Avenir, -apple-system, system-ui, sans-serif; font-size: 16px; line-height: 1.5; color: var(--fg); background: var(--bg); margin: 0; }
+header { max-width: 800px; margin: 0 auto; padding: 1rem 1rem 0; }
+.brand { color: var(--fg); font-weight: 600; text-decoration: none; }
+main { max-width: 800px; margin: 0 auto; padding: 1rem 1rem 2rem; }
 h1 { font-size: 32px; font-weight: 400; margin: 0 0 1rem; }
 h2 { font-size: 20px; font-weight: 600; margin: 2rem 0 0.5rem; }
-a { color: #265c83; }
+a { color: var(--accent); }
 label { display: block; margin-top: 0.75rem; }
-input[type=email], input[type=password] { display: block; width: 100%; max-width: 24rem; box-sizing: border-box; padding: 0.5rem; font: inherit; border: 1px solid #c8c2b4; border-radius: 6px; background: #fff; }
-button { margin-top: 1rem; padding: 0.5rem 1rem; font: inherit; border: 0; border-radius: 6px; background: #2b2b2b; color: #faf8f3; cursor: pointer; }
-button.link { background: none; color: #265c83; padding: 0; margin: 0; text-decoration: underline; }
-button.danger { background: #b3261e; }
-.error { color: #b3261e; }
-.notice { color: #2e6b30; }
+input[type=email], input[type=password] { display: block; width: 100%; max-width: 24rem; box-sizing: border-box; padding: 0.5rem; font: inherit; color: var(--fg); border: 1px solid color-mix(in oklab, var(--fg) 20%, transparent); border-radius: var(--radius-field); background: var(--bg); }
+input:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button { margin-top: 1rem; padding: 0.5rem 1rem; font: inherit; border: 0; border-radius: var(--radius-field); background: var(--accent); color: var(--on-accent); cursor: pointer; }
+button.link { background: none; color: var(--accent); padding: 0; margin: 0; text-decoration: underline; }
+button.danger { background: var(--error); }
+.error, .notice { padding: 0.5rem 0.75rem; border-radius: var(--radius-box); border-left: 4px solid; }
+.error { border-color: var(--error); background: color-mix(in oklch, var(--error) 15%, var(--bg)); }
+.notice { border-color: var(--notice); background: color-mix(in oklch, var(--notice) 20%, var(--bg)); }
 table { border-collapse: collapse; }
-td { padding: 0.25rem 1rem 0.25rem 0; }
+td { padding: 0.25rem 1rem 0.25rem 0; border-bottom: 1px solid var(--border); }
 form.inline { display: inline; }
 </style>
 </head>
-<body><main>
+<body>
+<header><a href="/" class="brand">Glanced</a></header>
+<main>
 <h1>{{.Title}}</h1>
 {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
 {{if .Notice}}<p class="notice">{{.Notice}}</p>{{end}}

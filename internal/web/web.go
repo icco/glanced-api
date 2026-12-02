@@ -40,6 +40,7 @@ func init() {
 
 type view struct {
 	Title    string
+	Theme    string
 	Error    string
 	Notice   string
 	Email    string
@@ -77,7 +78,22 @@ func New(g *gorm.DB) http.Handler {
 	return http.NewCrossOriginProtection().Handler(r)
 }
 
+// theme returns the light or dark choice saved by the web UI's theme toggle.
+func theme(r *http.Request) string {
+	c, err := r.Cookie("theme")
+	if err != nil {
+		return ""
+	}
+	switch c.Value {
+	case "light", "dark":
+		return c.Value
+	default:
+		return ""
+	}
+}
+
 func (h *handler) render(w http.ResponseWriter, r *http.Request, status int, page string, v view) {
+	v.Theme = theme(r)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
@@ -153,7 +169,7 @@ func (h *handler) signup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	setCookie(w, token)
-	http.Redirect(w, r, "/account", http.StatusSeeOther)
+	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
 func (h *handler) login(w http.ResponseWriter, r *http.Request) {
@@ -168,7 +184,7 @@ func (h *handler) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	setCookie(w, token)
-	http.Redirect(w, r, "/account", http.StatusSeeOther)
+	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
 func (h *handler) logout(w http.ResponseWriter, r *http.Request) {
