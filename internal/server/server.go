@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/unrolled/secure"
 	"go.icco.me/gutil/logging"
 	"go.icco.me/gutil/render"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
@@ -25,6 +26,9 @@ const (
 	defaultPullLimit = 500
 )
 
+// CSP fits the API and the sign-in pages: inline styles, same-origin forms, no scripts.
+const CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+
 type handler struct {
 	g *gorm.DB
 }
@@ -34,6 +38,7 @@ func New(g *gorm.DB, log *zap.Logger) http.Handler {
 	h := &handler{g: g}
 	r := chi.NewRouter()
 	r.Use(logging.Middleware(log))
+	r.Use(secure.New(secure.Options{ContentSecurityPolicy: CSP}).Handler)
 	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		render.JSON(logging.FromContext(r.Context()), w, http.StatusOK, map[string]bool{"ok": true})
 	})
