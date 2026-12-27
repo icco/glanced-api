@@ -47,6 +47,7 @@ func (h *handler) account(w http.ResponseWriter, r *http.Request) {
 		internal(w, r, err)
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
 	reply(w, r, http.StatusOK, map[string]any{"email": u.Email, "sessions": sessions})
 }
 

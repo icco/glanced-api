@@ -28,6 +28,9 @@ func getAccount(t *testing.T, ts *httptest.Server, token string) accountBody {
 	if res.code != http.StatusOK {
 		t.Fatalf("account = %d %s", res.code, res.body)
 	}
+	if got := res.header.Get("Cache-Control"); got != "no-store" {
+		t.Errorf("Cache-Control = %q, want no-store", got)
+	}
 	var a accountBody
 	res.decode(t, &a)
 	return a
