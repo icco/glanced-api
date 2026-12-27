@@ -17,10 +17,10 @@ import (
 
 // SessionInfo describes one signed-in device for display.
 type SessionInfo struct {
-	ID        string
-	UserAgent string
-	CreatedAt time.Time
-	Current   bool
+	ID        string    `json:"id"`
+	UserAgent string    `json:"user_agent"`
+	CreatedAt time.Time `json:"created_at"`
+	Current   bool      `json:"current"`
 }
 
 func truncate(s string, n int) string {
