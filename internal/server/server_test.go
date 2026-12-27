@@ -22,8 +22,9 @@ import (
 const pw = "correct horse battery staple"
 
 type result struct {
-	code int
-	body []byte
+	code   int
+	body   []byte
+	header http.Header
 }
 
 func (r result) compact() []byte {
@@ -83,7 +84,7 @@ func do(t *testing.T, ts *httptest.Server, method, path, token, body string) res
 	if err != nil {
 		t.Fatal(err)
 	}
-	return result{code: resp.StatusCode, body: b}
+	return result{code: resp.StatusCode, body: b, header: resp.Header}
 }
 
 const pushBody = `{"device_id":"dev-a","cards":[{"id":"next","kind":"next","date":null,"card_signal":0,"updated_at":100,"device_id":"dev-a","deleted":false}],"lines":[{"id":"l1","card_id":"next","position":0,"text":"Write the analytical engine notes","signal":"empty","migrated_to":null,"updated_at":100,"device_id":"dev-a","deleted":false}]}`

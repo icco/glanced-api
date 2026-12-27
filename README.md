@@ -26,6 +26,10 @@ printf '%s\n' 'correct horse battery staple' | docker run -i -e DATABASE_URL=pos
 - Web pages: `/signup`, `/login`, and `/account` (change password, sign out devices, delete account)
 - `POST /v1/auth/login` `{email, password}` returns `{token}`
 - `POST /v1/auth/logout`
+- `GET /v1/account` returns `{email, sessions}`, each session `{id, user_agent, created_at, current}`
+- `POST /v1/account/password` `{current, new}`
+- `DELETE /v1/account/sessions/{id}` signs out one session
+- `POST /v1/account/delete` `{password}` deletes the account and its cards
 - `POST /v1/sync/push` `{device_id, cards, lines}` returns `{accepted}`
 - `GET /v1/sync/pull?cursor=N&limit=M` returns `{cards, lines, cursor, more}`
 - `GET /v1/board?date=YYYY-MM-DD` returns `{today, next, someday, carry_over}`
@@ -38,7 +42,7 @@ printf '%s\n' 'correct horse battery staple' | docker run -i -e DATABASE_URL=pos
 - `DELETE /v1/lines/{id}`
 - `POST /v1/carry-over` `{from_card_id, to_date, line_ids}` returns `{lines}`
 
-Authenticated routes take `Authorization: Bearer <token>`. The card routes serve [glanced-web](https://github.com/icco/glanced-web) and return `{error}` with 400, 404, or 409.
+Authenticated routes take `Authorization: Bearer <token>`. The card and account routes serve [glanced-web](https://github.com/icco/glanced-web). Card routes return `{error}` with 400, 404, or 409; account routes return 403 for a wrong password.
 
 ## Develop
 

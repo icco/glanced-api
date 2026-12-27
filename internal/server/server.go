@@ -49,6 +49,7 @@ func New(g *gorm.DB, log *zap.Logger) http.Handler {
 		r.Post("/v1/sync/push", h.push)
 		r.Get("/v1/sync/pull", h.pull)
 		h.cardRoutes(r)
+		h.accountRoutes(r)
 	})
 	r.Mount("/", web.New(g))
 	return otelhttp.NewHandler(r, "glanced-api", otelhttp.WithFilter(func(req *http.Request) bool {
