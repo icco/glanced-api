@@ -183,7 +183,7 @@ func (h *handler) signup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	setCookie(w, token)
-	http.Redirect(w, r, afterSignIn(r), http.StatusSeeOther)
+	http.Redirect(w, r, afterSignIn(r), http.StatusSeeOther) //nolint:gosec // safeNext allows only the approval page
 }
 
 func (h *handler) login(w http.ResponseWriter, r *http.Request) {
@@ -198,7 +198,7 @@ func (h *handler) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	setCookie(w, token)
-	http.Redirect(w, r, afterSignIn(r), http.StatusSeeOther)
+	http.Redirect(w, r, afterSignIn(r), http.StatusSeeOther) //nolint:gosec // safeNext allows only the approval page
 }
 
 func (h *handler) logout(w http.ResponseWriter, r *http.Request) {

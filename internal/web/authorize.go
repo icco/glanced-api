@@ -78,7 +78,7 @@ func (h *handler) decide(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.PostFormValue("decision") != "allow" {
-		http.Redirect(w, r, h.as.Deny(a), http.StatusSeeOther)
+		http.Redirect(w, r, h.as.Deny(a), http.StatusSeeOther) //nolint:gosec // ParseAuthorize checked the redirect URI against the registration
 		return
 	}
 	to, err := h.as.Approve(r.Context(), a, u.ID)
@@ -86,5 +86,5 @@ func (h *handler) decide(w http.ResponseWriter, r *http.Request) {
 		h.internal(w, r, err)
 		return
 	}
-	http.Redirect(w, r, to, http.StatusSeeOther)
+	http.Redirect(w, r, to, http.StatusSeeOther) //nolint:gosec // ParseAuthorize checked the redirect URI against the registration
 }
