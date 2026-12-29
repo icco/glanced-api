@@ -19,6 +19,7 @@ import (
 
 	"go.icco.me/glanced-api/internal/auth"
 	"go.icco.me/glanced-api/internal/db"
+	"go.icco.me/glanced-api/internal/oauth"
 )
 
 // SignupsPerHour is how many accounts one client IP may create per hour.
@@ -33,7 +34,7 @@ var files embed.FS
 var pages = map[string]*template.Template{}
 
 func init() {
-	for _, name := range []string{"signup", "login", "account"} {
+	for _, name := range []string{"signup", "login", "account", "authorize"} {
 		pages[name] = template.Must(template.ParseFS(files, "templates/layout.html", "templates/"+name+".html"))
 	}
 }
@@ -45,15 +46,24 @@ type view struct {
 	Notice   string
 	Email    string
 	Sessions []auth.SessionInfo
+	Next     string
+	Consent  *consent
 }
 
 type handler struct {
-	g *gorm.DB
+	g  *gorm.DB
+	as *oauth.Server
 }
 
 // New returns the web handler. Cross-origin form posts are rejected.
 func New(g *gorm.DB) http.Handler {
-	h := &handler{g: g}
+	return NewWithOAuth(g, nil)
+}
+
+// NewWithOAuth is New with the page where users approve apps for as. A nil
+// as leaves the page out.
+func NewWithOAuth(g *gorm.DB, as *oauth.Server) http.Handler {
+	h := &handler{g: g, as: as}
 	r := chi.NewRouter()
 	r.Get("/", func(w http.ResponseWriter, r *http.Request) {
 		if _, _, ok := h.current(r); ok {
@@ -63,11 +73,11 @@ func New(g *gorm.DB) http.Handler {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 	})
 	r.Get("/signup", func(w http.ResponseWriter, r *http.Request) {
-		h.render(w, r, http.StatusOK, "signup", view{Title: "Create account"})
+		h.render(w, r, http.StatusOK, "signup", view{Title: "Create account", Next: safeNext(r.URL.Query().Get("next"))})
 	})
 	r.With(httprate.LimitBy(SignupsPerHour, time.Hour, ClientIP, httprate.WithLimitHandler(tooMany))).Post("/signup", h.signup)
 	r.Get("/login", func(w http.ResponseWriter, r *http.Request) {
-		h.render(w, r, http.StatusOK, "login", view{Title: "Sign in"})
+		h.render(w, r, http.StatusOK, "login", view{Title: "Sign in", Next: safeNext(r.URL.Query().Get("next"))})
 	})
 	r.Post("/login", h.login)
 	r.Post("/logout", h.logout)
@@ -75,6 +85,10 @@ func New(g *gorm.DB) http.Handler {
 	r.Post("/account/password", h.changePassword)
 	r.Post("/account/sessions/revoke", h.revoke)
 	r.Post("/account/delete", h.deleteAccount)
+	if as != nil {
+		r.Get(oauth.AuthorizePath, h.authorize)
+		r.Post(oauth.AuthorizePath, h.decide)
+	}
 	return http.NewCrossOriginProtection().Handler(r)
 }
 
@@ -143,7 +157,7 @@ func validEmail(s string) bool {
 func (h *handler) signup(w http.ResponseWriter, r *http.Request) {
 	email := strings.TrimSpace(r.PostFormValue("email"))
 	pw := r.PostFormValue("password")
-	v := view{Title: "Create account", Email: email}
+	v := view{Title: "Create account", Email: email, Next: safeNext(r.PostFormValue("next"))}
 	if !validEmail(email) {
 		v.Error = "Enter a valid email address."
 		h.render(w, r, http.StatusBadRequest, "signup", v)
@@ -169,14 +183,14 @@ func (h *handler) signup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	setCookie(w, token)
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	http.Redirect(w, r, afterSignIn(r), http.StatusSeeOther)
 }
 
 func (h *handler) login(w http.ResponseWriter, r *http.Request) {
 	email := strings.TrimSpace(r.PostFormValue("email"))
 	token, err := auth.LoginAgent(r.Context(), h.g, email, r.PostFormValue("password"), r.UserAgent())
 	if errors.Is(err, auth.ErrInvalidCredentials) {
-		h.render(w, r, http.StatusUnauthorized, "login", view{Title: "Sign in", Email: email, Error: "Wrong email or password."})
+		h.render(w, r, http.StatusUnauthorized, "login", view{Title: "Sign in", Email: email, Next: safeNext(r.PostFormValue("next")), Error: "Wrong email or password."})
 		return
 	}
 	if err != nil {
@@ -184,7 +198,7 @@ func (h *handler) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	setCookie(w, token)
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	http.Redirect(w, r, afterSignIn(r), http.StatusSeeOther)
 }
 
 func (h *handler) logout(w http.ResponseWriter, r *http.Request) {

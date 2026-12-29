@@ -93,7 +93,7 @@ func New(t *testing.T) *gorm.DB {
 			_ = s.Close()
 		}
 	})
-	if err := g.Exec("TRUNCATE users, sessions, cards, lines").Error; err != nil {
+	if err := g.Exec("TRUNCATE users, sessions, cards, lines, oauth_clients, oauth_codes, oauth_grants, oauth_tokens").Error; err != nil {
 		t.Fatalf("truncate: %v", err)
 	}
 	return g

@@ -1,0 +1,9 @@
+{{define "content"}}
+{{with .Consent}}<p><strong>{{.App}}</strong> wants to read and change the cards of <strong>{{$.Email}}</strong>.</p>
+<p>It will send you back to <strong>{{.Origin}}</strong>. The app chose its own name, so allow it only if you just started connecting it.</p>
+<p>You can disconnect it later from the devices on your account page.</p>
+<form method="post" action="{{.Action}}">
+<button type="submit" name="decision" value="allow">Allow</button>
+<button class="secondary" type="submit" name="decision" value="deny">Deny</button>
+</form>{{end}}
+{{end}}

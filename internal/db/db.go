@@ -20,7 +20,7 @@ func Open(ctx context.Context, url string) (*gorm.DB, error) {
 		return nil, fmt.Errorf("use tracing plugin: %w", err)
 	}
 	g = g.WithContext(ctx)
-	if err := g.AutoMigrate(&User{}, &Session{}, &Card{}, &Line{}); err != nil {
+	if err := g.AutoMigrate(&User{}, &Session{}, &Card{}, &Line{}, &OAuthClient{}, &OAuthCode{}, &OAuthGrant{}, &OAuthToken{}); err != nil {
 		return nil, fmt.Errorf("migrate: %w", err)
 	}
 	if err := g.Exec("CREATE SEQUENCE IF NOT EXISTS glanced_seq").Error; err != nil {

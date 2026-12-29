@@ -20,6 +20,7 @@ printf '%s\n' 'correct horse battery staple' | docker run -i -e DATABASE_URL=pos
 | --- | --- | --- |
 | `DATABASE_URL` | none | Postgres connection string |
 | `PORT` | `8080` | HTTP listen port |
+| `BASE_URL` | none | Public HTTPS address, such as `https://glanced.example.com`. Turns on the MCP endpoint |
 
 ## API
 
@@ -43,6 +44,12 @@ printf '%s\n' 'correct horse battery staple' | docker run -i -e DATABASE_URL=pos
 - `POST /v1/carry-over` `{from_card_id, to_date, line_ids}` returns `{lines}`
 
 Authenticated routes take `Authorization: Bearer <token>`. The card and account routes serve [glanced-web](https://github.com/icco/glanced-web). Card routes return `{error}` with 400, 404, or 409; account routes return 403 for a wrong password.
+
+## MCP
+
+With `BASE_URL` set, `BASE_URL/mcp` is a remote [MCP](https://modelcontextprotocol.io) server for reading and changing cards. Add that URL as a custom connector in Claude or Gemini, or as a remote server in a local client such as OpenCode, then sign in with your Glanced account and approve it. Connected apps are listed with your devices on the account page, where signing one out disconnects it.
+
+A proxy in front must send `/mcp`, `/oauth/*`, and `/.well-known/oauth-*` to this server.
 
 ## Develop
 
