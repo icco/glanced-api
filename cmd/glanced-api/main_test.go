@@ -100,3 +100,20 @@ func TestServeHealthzAndShutdown(t *testing.T) {
 		t.Errorf("shutdown: %v", err)
 	}
 }
+
+func TestParseBaseURL(t *testing.T) {
+	for in, want := range map[string]string{
+		"":                             "",
+		"https://glanced.example.com/": "https://glanced.example.com",
+		"http://localhost:8080":        "http://localhost:8080",
+	} {
+		if got, err := parseBaseURL(in); err != nil || got != want {
+			t.Errorf("parseBaseURL(%q) = %q, %v", in, got, err)
+		}
+	}
+	for _, in := range []string{"http://glanced.example.com", "glanced.example.com", "https://glanced.example.com/api"} {
+		if got, err := parseBaseURL(in); err == nil {
+			t.Errorf("parseBaseURL(%q) = %q, want error", in, got)
+		}
+	}
+}
