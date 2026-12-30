@@ -106,7 +106,7 @@ func (s *Server) Register(w http.ResponseWriter, r *http.Request) {
 		oauthError(w, r, http.StatusBadRequest, "invalid_client_metadata", "Unsupported token_endpoint_auth_method.")
 		return
 	}
-	c := &db.OAuthClient{ID: rand.Text(), Name: cleanName(in.ClientName), RedirectURIs: in.RedirectURIs, AuthMethod: in.AuthMethod, CreatedAt: s.Now()}
+	c := &db.OAuthClient{ID: rand.Text(), Name: cleanName(in.ClientName), RedirectURIs: in.RedirectURIs, AuthMethod: in.AuthMethod, CreatedAt: s.Now(), LastUsedAt: s.Now()}
 	out := map[string]any{
 		"client_id": c.ID, "client_id_issued_at": c.CreatedAt.Unix(), "client_name": c.Name, "redirect_uris": c.RedirectURIs,
 		"token_endpoint_auth_method": c.AuthMethod, "grant_types": []string{"authorization_code", "refresh_token"},
@@ -118,9 +118,8 @@ func (s *Server) Register(w http.ResponseWriter, r *http.Request) {
 		c.SecretHash = &h
 		out["client_secret"], out["client_secret_expires_at"] = secret, 0
 	}
-	err := s.DB.WithContext(r.Context()).Where("created_at < ?", s.Now().Add(-unusedClientTTL)).
+	err := s.DB.WithContext(r.Context()).Where("last_used_at < ?", s.Now().Add(-unusedClientTTL)).
 		Where("id NOT IN (SELECT client_id FROM oauth_grants WHERE expires_at > ?)", s.Now()).
-		Where("id NOT IN (SELECT client_id FROM oauth_codes WHERE expires_at > ?)", s.Now()).
 		Delete(&db.OAuthClient{}).Error
 	if err != nil {
 		internal(w, r, fmt.Errorf("purge clients: %w", err))

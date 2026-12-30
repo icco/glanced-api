@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -318,20 +319,17 @@ func TestUnusedClientsArePurged(t *testing.T) {
 	e.signIn(t)
 	used, _ := e.connect(t, "none")
 	unused, _ := e.register(t, claudeRedirect, "none")
-	abandoned, _ := e.register(t, claudeRedirect, "none")
-	e.decide(t, authorizePath(abandoned, claudeRedirect), "allow")
-	if err := e.g.Model(&db.OAuthCode{}).Where("true").Update("expires_at", time.Now().Add(-time.Minute)).Error; err != nil {
+	pending, _ := e.register(t, claudeRedirect, "none")
+	if err := e.g.Model(&db.OAuthClient{}).Where("true").Update("last_used_at", time.Now().AddDate(0, -4, 0)).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := e.g.Model(&db.OAuthClient{}).Where("true").Update("created_at", time.Now().AddDate(0, -4, 0)).Error; err != nil {
-		t.Fatal(err)
-	}
+	e.decide(t, authorizePath(pending, claudeRedirect), "allow")
 	fresh, _ := e.register(t, claudeRedirect, "none")
 	var ids []string
 	if err := e.g.Model(&db.OAuthClient{}).Pluck("id", &ids).Error; err != nil {
 		t.Fatal(err)
 	}
-	if len(ids) != 2 || !slices.Contains(ids, used.Get("client_id")) || !slices.Contains(ids, fresh) || slices.Contains(ids, unused) || slices.Contains(ids, abandoned) {
+	if len(ids) != 3 || !slices.Contains(ids, pending) || !slices.Contains(ids, used.Get("client_id")) || !slices.Contains(ids, fresh) || slices.Contains(ids, unused) {
 		t.Errorf("clients left = %v", ids)
 	}
 }
@@ -411,17 +409,59 @@ func TestPublicRefreshRotates(t *testing.T) {
 	if st, retry := refresh(first.Refresh); st != http.StatusOK || retry.Refresh != second.Refresh {
 		t.Errorf("retry within the grace period = %d, same successor %v", st, retry.Refresh == second.Refresh)
 	}
+	_, third := refresh(second.Refresh)
+	if st, late := refresh(first.Refresh); st != http.StatusOK || third.Refresh == "" || late.Refresh != third.Refresh {
+		t.Errorf("late retry = %d, current token %v", st, late.Refresh == third.Refresh)
+	}
 	if err := e.g.Model(&db.OAuthToken{}).Where("rotated_at IS NOT NULL").Update("rotated_at", time.Now().Add(-time.Minute)).Error; err != nil {
 		t.Fatal(err)
 	}
 	if st, out := refresh(first.Refresh); st != http.StatusBadRequest || out.Error != "invalid_grant" {
 		t.Errorf("replay = %d %+v", st, out)
 	}
-	if st, _ := refresh(second.Refresh); st != http.StatusBadRequest {
+	if st, _ := refresh(third.Refresh); st != http.StatusBadRequest {
 		t.Errorf("refresh after replay = %d", st)
 	}
 	if st := e.mcpStatus(t, second.Access); st != http.StatusUnauthorized {
 		t.Errorf("access after replay = %d", st)
+	}
+}
+
+func TestReplayDuringRefreshEndsGrant(t *testing.T) {
+	e := setup(t)
+	e.signIn(t)
+	for range 10 {
+		creds, first := e.connect(t, "none")
+		form := func(tok string) url.Values {
+			return with(creds, "grant_type", "refresh_token", "refresh_token", tok)
+		}
+		_, second := e.token(t, form(first.Refresh))
+		if err := e.g.Model(&db.OAuthToken{}).Where("rotated_at IS NOT NULL").Update("rotated_at", time.Now().Add(-time.Minute)).Error; err != nil {
+			t.Fatal(err)
+		}
+		var wg sync.WaitGroup
+		for _, tok := range []string{first.Refresh, second.Refresh} {
+			wg.Go(func() {
+				resp, err := e.client.PostForm(e.url+"/oauth/token", form(tok)) //nolint:noctx // the server closes with the test
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				if err := resp.Body.Close(); err != nil {
+					t.Error(err)
+				}
+				if resp.StatusCode == http.StatusInternalServerError {
+					t.Error("concurrent refresh failed")
+				}
+			})
+		}
+		wg.Wait()
+		for _, m := range []any{&db.OAuthGrant{}, &db.OAuthToken{}} {
+			var n int64
+			if err := e.g.Model(m).Count(&n).Error; err != nil || n != 0 {
+				t.Fatalf("%T: %d left after replay, %v", m, n, err)
+			}
+		}
 	}
 }
 

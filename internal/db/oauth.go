@@ -10,6 +10,7 @@ type OAuthClient struct {
 	RedirectURIs []string `gorm:"serializer:json;not null"`
 	AuthMethod   string   `gorm:"not null"`
 	CreatedAt    time.Time
+	LastUsedAt   time.Time `gorm:"index;not null"`
 }
 
 // TableName names the table.

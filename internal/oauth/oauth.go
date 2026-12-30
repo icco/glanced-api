@@ -131,12 +131,27 @@ func (s *Server) client(ctx context.Context, id string) (*db.OAuthClient, error)
 	return &c, nil
 }
 
-// lockUser holds off account deletion until tx ends, so that nothing is
-// stored for a user who is gone.
-func lockUser(tx *gorm.DB, userID string) error {
+// errGone is returned when the user or client no longer exists.
+var errGone = errors.New("user or client is gone")
+
+// hold keeps the user and client from being deleted until tx ends, so that
+// nothing is stored for either once it is gone. Marking the client used makes
+// a waiting cleanup check it again and keep it.
+func (s *Server) hold(tx *gorm.DB, userID, clientID string) error {
 	var u db.User
-	if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).Select("id").Where("id = ?", userID).Take(&u).Error; err != nil {
+	err := tx.Clauses(clause.Locking{Strength: "SHARE"}).Select("id").Where("id = ?", userID).Take(&u).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return errGone
+	}
+	if err != nil {
 		return fmt.Errorf("lock user: %w", err)
+	}
+	res := tx.Model(&db.OAuthClient{}).Where("id = ?", clientID).Update("last_used_at", s.Now())
+	if res.Error != nil {
+		return fmt.Errorf("mark client used: %w", res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return errGone
 	}
 	return nil
 }

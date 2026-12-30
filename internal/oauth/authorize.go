@@ -113,7 +113,7 @@ func (s *Server) Approve(ctx context.Context, a *AuthorizeRequest, userID string
 	code := newSecret()
 	row := &db.OAuthCode{Hash: hash(code), ClientID: a.ClientID, UserID: userID, RedirectURI: a.RedirectURI, CodeChallenge: a.CodeChallenge, ExpiresAt: s.Now().Add(codeTTL)}
 	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := lockUser(tx, userID); err != nil {
+		if err := s.hold(tx, userID, a.ClientID); err != nil {
 			return err
 		}
 		return tx.Create(row).Error

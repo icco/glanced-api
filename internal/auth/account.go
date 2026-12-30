@@ -102,15 +102,23 @@ func RevokeSession(ctx context.Context, g *gorm.DB, userID, id string) error {
 		if err := tx.Where("user_id = ? AND token_hash = ?", userID, h).Delete(&db.Session{}).Error; err != nil {
 			return fmt.Errorf("revoke session: %w", err)
 		}
-		grant := tx.Model(&db.OAuthGrant{}).Select("id").Where("user_id = ? AND id = ?", userID, id)
-		if err := tx.Where("grant_id IN (?)", grant).Delete(&db.OAuthToken{}).Error; err != nil {
-			return fmt.Errorf("delete app tokens: %w", err)
-		}
-		if err := tx.Where("user_id = ? AND id = ?", userID, id).Delete(&db.OAuthGrant{}).Error; err != nil {
-			return fmt.Errorf("disconnect app: %w", err)
-		}
-		return nil
+		return deleteGrants(tx, "user_id = ? AND id = ?", userID, id)
 	})
+}
+
+// deleteGrants disconnects the matching apps. Deleting the grants first takes
+// their locks, so the token delete also sees tokens from a running refresh.
+func deleteGrants(tx *gorm.DB, where string, args ...any) error {
+	var grants []db.OAuthGrant
+	if err := tx.Clauses(clause.Returning{}).Where(where, args...).Delete(&grants).Error; err != nil {
+		return fmt.Errorf("delete oauth grants: %w", err)
+	}
+	for _, g := range grants {
+		if err := tx.Where("grant_id = ?", g.ID).Delete(&db.OAuthToken{}).Error; err != nil {
+			return fmt.Errorf("delete oauth tokens: %w", err)
+		}
+	}
+	return nil
 }
 
 func checkPassword(ctx context.Context, g *gorm.DB, userID, pw string) error {
@@ -157,11 +165,10 @@ func DeleteUser(ctx context.Context, g *gorm.DB, userID, pw string) error {
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", userID).First(&locked).Error; err != nil {
 			return fmt.Errorf("lock user: %w", err)
 		}
-		grants := tx.Model(&db.OAuthGrant{}).Select("id").Where("user_id = ?", userID)
-		if err := tx.Where("grant_id IN (?)", grants).Delete(&db.OAuthToken{}).Error; err != nil {
-			return fmt.Errorf("delete oauth tokens: %w", err)
+		if err := deleteGrants(tx, "user_id = ?", userID); err != nil {
+			return err
 		}
-		for _, m := range []any{&db.Line{}, &db.Card{}, &db.Session{}, &db.OAuthCode{}, &db.OAuthGrant{}} {
+		for _, m := range []any{&db.Line{}, &db.Card{}, &db.Session{}, &db.OAuthCode{}} {
 			if err := tx.Where("user_id = ?", userID).Delete(m).Error; err != nil {
 				return fmt.Errorf("delete %T: %w", m, err)
 			}

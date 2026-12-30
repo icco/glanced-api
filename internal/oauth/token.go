@@ -156,11 +156,7 @@ func (s *Server) redeem(ctx context.Context, c *db.OAuthClient, code, redirectUR
 	}
 	var t tokens
 	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		err := lockUser(tx, row.UserID)
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return errBadGrant
-		}
-		if err != nil {
+		if err := s.hold(tx, row.UserID, c.ID); err != nil {
 			return err
 		}
 		g := &db.OAuthGrant{ID: hash(rand.Text()), ClientID: c.ID, UserID: row.UserID, ExpiresAt: s.Now().Add(RefreshTTL), CreatedAt: s.Now()}
@@ -173,27 +169,49 @@ func (s *Server) redeem(ctx context.Context, c *db.OAuthClient, code, redirectUR
 		}
 		return save(tx, t.refresh, kindRefresh, g.ID, g.ExpiresAt)
 	})
+	if errors.Is(err, errGone) {
+		return tokens{}, errBadGrant
+	}
 	return t, err
 }
 
+// lockRefresh returns a live refresh token of the client with its grant
+// locked. Every change to a grant's tokens takes that lock first.
+func (s *Server) lockRefresh(tx *gorm.DB, clientID, token string) (db.OAuthToken, error) {
+	live := func() *gorm.DB {
+		return tx.Where("hash = ? AND kind = ? AND expires_at > ?", hash(token), kindRefresh, s.Now())
+	}
+	var t db.OAuthToken
+	err := live().Take(&t).Error
+	if err == nil {
+		var g db.OAuthGrant
+		err = tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("id = ? AND client_id = ? AND user_id IN (SELECT id FROM users)", t.GrantID, clientID).Take(&g).Error
+	}
+	if err == nil {
+		t = db.OAuthToken{}
+		err = live().Take(&t).Error
+	}
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return t, errBadGrant
+	}
+	if err != nil {
+		return t, fmt.Errorf("load refresh token: %w", err)
+	}
+	return t, nil
+}
+
 // refresh issues a new access token and extends the grant. Public clients
-// also get a new refresh token. A replaced token briefly returns that same new
-// one, so that retries and parallel requests succeed; after that its reuse
-// ends the grant.
+// also get a new refresh token. A replaced token briefly returns the grant's
+// current one, so that retries and parallel requests succeed; after that its
+// reuse ends the grant.
 func (s *Server) refresh(ctx context.Context, c *db.OAuthClient, token string) (tokens, error) {
 	t := tokens{access: newSecret(), refresh: token}
 	replayed := false
 	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var old db.OAuthToken
-		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("hash = ? AND kind = ? AND expires_at > ?", hash(token), kindRefresh, s.Now()).
-			Where("grant_id IN (SELECT g.id FROM oauth_grants g JOIN users u ON u.id = g.user_id WHERE g.client_id = ?)", c.ID).
-			Take(&old).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return errBadGrant
-		}
+		old, err := s.lockRefresh(tx, c.ID, token)
 		if err != nil {
-			return fmt.Errorf("load refresh token: %w", err)
+			return err
 		}
 		if old.RotatedAt != nil && s.Now().Sub(*old.RotatedAt) > rotationGrace {
 			replayed = true
@@ -214,11 +232,18 @@ func (s *Server) refresh(ctx context.Context, c *db.OAuthClient, token string) (
 			if err := tx.Model(&old).Updates(map[string]any{"rotated_at": s.Now(), "successor_key": old.SuccessorKey}).Error; err != nil {
 				return fmt.Errorf("rotate refresh token: %w", err)
 			}
-			if err := save(tx, successor(old.SuccessorKey, token), kindRefresh, old.GrantID, expires); err != nil {
+			t.refresh = successor(old.SuccessorKey, token)
+			if err := save(tx, t.refresh, kindRefresh, old.GrantID, expires); err != nil {
 				return err
 			}
+		} else {
+			for cur := old; cur.RotatedAt != nil; {
+				t.refresh = successor(cur.SuccessorKey, t.refresh)
+				if cur, err = s.lockRefresh(tx, c.ID, t.refresh); err != nil {
+					return err
+				}
+			}
 		}
-		t.refresh = successor(old.SuccessorKey, token)
 		return save(tx, t.access, kindAccess, old.GrantID, s.Now().Add(AccessTTL))
 	})
 	if err != nil {
@@ -230,6 +255,8 @@ func (s *Server) refresh(ctx context.Context, c *db.OAuthClient, token string) (
 	return t, nil
 }
 
+// deleteGrant must run in a transaction. Deleting the grant first takes its
+// lock, so the token delete also sees tokens from a refresh that was running.
 func deleteGrant(tx *gorm.DB, id string) error {
 	if err := tx.Where("id = ?", id).Delete(&db.OAuthGrant{}).Error; err != nil {
 		return fmt.Errorf("delete grant: %w", err)
@@ -253,7 +280,7 @@ func (s *Server) revoke(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		err = nil
 	case err == nil && t.Kind == kindRefresh:
-		err = deleteGrant(g, t.GrantID)
+		err = g.Transaction(func(tx *gorm.DB) error { return deleteGrant(tx, t.GrantID) })
 	case err == nil:
 		err = g.Where("hash = ?", t.Hash).Delete(&db.OAuthToken{}).Error
 	}
