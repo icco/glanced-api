@@ -3,6 +3,7 @@
 <p>It will send you back to <strong>{{.Origin}}</strong>. The app chose its own name, so allow it only if you just started connecting it.</p>
 <p>You can disconnect it later from the devices on your account page.</p>
 <form method="post" action="{{.Action}}">
+<input type="hidden" name="user" value="{{.UserID}}">
 <button type="submit" name="decision" value="allow">Allow</button>
 <button class="secondary" type="submit" name="decision" value="deny">Deny</button>
 </form>{{end}}

@@ -2,10 +2,12 @@ package oauth
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
@@ -129,21 +131,17 @@ func (s *Server) purge(ctx context.Context) error {
 	return nil
 }
 
-// issue stores a new token of kind and returns it.
-func issue(tx *gorm.DB, kind, grantID string, expires time.Time) (string, error) {
-	t := newSecret()
-	if err := tx.Create(&db.OAuthToken{Hash: hash(t), Kind: kind, GrantID: grantID, ExpiresAt: expires}).Error; err != nil {
-		return "", fmt.Errorf("save %s token: %w", kind, err)
+func save(tx *gorm.DB, token, kind, grantID string, expires time.Time) error {
+	if err := tx.Create(&db.OAuthToken{Hash: hash(token), Kind: kind, GrantID: grantID, ExpiresAt: expires}).Error; err != nil {
+		return fmt.Errorf("save %s token: %w", kind, err)
 	}
-	return t, nil
+	return nil
 }
 
-func (s *Server) issuePair(tx *gorm.DB, grantID string) (t tokens, err error) {
-	if t.access, err = issue(tx, kindAccess, grantID, s.Now().Add(AccessTTL)); err != nil {
-		return t, err
-	}
-	t.refresh, err = issue(tx, kindRefresh, grantID, s.Now().Add(RefreshTTL))
-	return t, err
+func successor(key, token string) string {
+	m := hmac.New(sha256.New, []byte(key))
+	m.Write([]byte(token))
+	return hex.EncodeToString(m.Sum(nil))
 }
 
 // redeem trades a code for tokens. Any attempt uses the code up.
@@ -162,18 +160,21 @@ func (s *Server) redeem(ctx context.Context, c *db.OAuthClient, code, redirectUR
 		if err := tx.Create(g).Error; err != nil {
 			return fmt.Errorf("save grant: %w", err)
 		}
-		var err error
-		t, err = s.issuePair(tx, g.ID)
-		return err
+		t = tokens{access: newSecret(), refresh: newSecret()}
+		if err := save(tx, t.access, kindAccess, g.ID, s.Now().Add(AccessTTL)); err != nil {
+			return err
+		}
+		return save(tx, t.refresh, kindRefresh, g.ID, g.ExpiresAt)
 	})
 	return t, err
 }
 
 // refresh issues a new access token and extends the grant. Public clients
-// also get a new refresh token. A replaced token still works briefly, so that
-// retries and parallel requests succeed; after that its reuse ends the grant.
+// also get a new refresh token. A replaced token briefly returns that same new
+// one, so that retries and parallel requests succeed; after that its reuse
+// ends the grant.
 func (s *Server) refresh(ctx context.Context, c *db.OAuthClient, token string) (tokens, error) {
-	t := tokens{refresh: token}
+	t := tokens{access: newSecret(), refresh: token}
 	replayed := false
 	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var old db.OAuthToken
@@ -199,16 +200,19 @@ func (s *Server) refresh(ctx context.Context, c *db.OAuthClient, token string) (
 			if err := tx.Model(&old).Update("expires_at", expires).Error; err != nil {
 				return fmt.Errorf("extend refresh token: %w", err)
 			}
-			t.access, err = issue(tx, kindAccess, old.GrantID, s.Now().Add(AccessTTL))
-			return err
+			return save(tx, t.access, kindAccess, old.GrantID, s.Now().Add(AccessTTL))
 		}
 		if old.RotatedAt == nil {
-			if err := tx.Model(&old).Update("rotated_at", s.Now()).Error; err != nil {
+			old.SuccessorKey = newSecret()
+			if err := tx.Model(&old).Updates(map[string]any{"rotated_at": s.Now(), "successor_key": old.SuccessorKey}).Error; err != nil {
 				return fmt.Errorf("rotate refresh token: %w", err)
 			}
+			if err := save(tx, successor(old.SuccessorKey, token), kindRefresh, old.GrantID, expires); err != nil {
+				return err
+			}
 		}
-		t, err = s.issuePair(tx, old.GrantID)
-		return err
+		t.refresh = successor(old.SuccessorKey, token)
+		return save(tx, t.access, kindAccess, old.GrantID, s.Now().Add(AccessTTL))
 	})
 	if err != nil {
 		return tokens{}, err

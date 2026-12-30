@@ -348,8 +348,15 @@ func TestApproveApp(t *testing.T) {
 	if res := do(t, h, http.MethodGet, path, tok, nil); res.code != http.StatusOK || !strings.Contains(res.body, "&lt;b&gt;Claude&lt;/b&gt;") || !strings.Contains(res.body, "https://claude.ai") {
 		t.Errorf("page = %d %s", res.code, res.body)
 	}
+	u, err := auth.UserForToken(t.Context(), g, tok)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res := do(t, h, http.MethodPost, path, tok, url.Values{"decision": {"allow"}, "user": {"someone-else"}}); res.location != path {
+		t.Errorf("approval shown to another account went to %q", res.location)
+	}
 	for decision, want := range map[string]string{"allow": "https://claude.ai/cb?code=", "deny": "https://claude.ai/cb?error=access_denied", "": "https://claude.ai/cb?error=access_denied"} {
-		if res := do(t, h, http.MethodPost, path, tok, url.Values{"decision": {decision}}); res.code != http.StatusSeeOther || !strings.HasPrefix(res.location, want) {
+		if res := do(t, h, http.MethodPost, path, tok, url.Values{"decision": {decision}, "user": {u.ID}}); res.code != http.StatusSeeOther || !strings.HasPrefix(res.location, want) {
 			t.Errorf("%q = %d %q", decision, res.code, res.location)
 		}
 	}

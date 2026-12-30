@@ -111,7 +111,7 @@ func TestParseBaseURL(t *testing.T) {
 			t.Errorf("parseBaseURL(%q) = %q, %v", in, got, err)
 		}
 	}
-	for _, in := range []string{"http://glanced.example.com", "glanced.example.com", "https://glanced.example.com/api"} {
+	for _, in := range []string{"http://glanced.example.com", "glanced.example.com", "https://glanced.example.com/api", "https://glanced.example.com?", "https://glanced.example.com#a", "https://ada@glanced.example.com", "ftp://localhost"} {
 		if got, err := parseBaseURL(in); err == nil {
 			t.Errorf("parseBaseURL(%q) = %q, want error", in, got)
 		}

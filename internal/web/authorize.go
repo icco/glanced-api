@@ -13,6 +13,7 @@ import (
 // consent is what the approval page shows about the app asking for access.
 type consent struct {
 	App    string
+	UserID string
 	Origin string
 	Action string
 }
@@ -68,13 +69,18 @@ func (h *handler) authorize(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, http.StatusOK, "authorize", view{
 		Title:   "Connect an app",
 		Email:   u.Email,
-		Consent: &consent{App: a.ClientName, Origin: a.RedirectOrigin(), Action: oauth.AuthorizePath + "?" + r.URL.RawQuery},
+		Consent: &consent{App: a.ClientName, UserID: u.ID, Origin: a.RedirectOrigin(), Action: oauth.AuthorizePath + "?" + r.URL.RawQuery},
 	})
 }
 
 func (h *handler) decide(w http.ResponseWriter, r *http.Request) {
 	a, u, ok := h.authorizeRequest(w, r)
 	if !ok {
+		return
+	}
+	// Someone who switched accounts since the page loaded must see it again.
+	if r.PostFormValue("user") != u.ID {
+		http.Redirect(w, r, oauth.AuthorizePath+"?"+r.URL.RawQuery, http.StatusSeeOther) //nolint:gosec // the path is fixed
 		return
 	}
 	if r.PostFormValue("decision") != "allow" {

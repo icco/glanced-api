@@ -31,11 +31,11 @@ var typeSchemas = map[reflect.Type]*jsonschema.Schema{
 }
 
 var (
-	no     = false
-	reads  = mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &no}
-	adds   = mcp.ToolAnnotations{DestructiveHint: &no, OpenWorldHint: &no}
-	sets   = mcp.ToolAnnotations{DestructiveHint: &no, IdempotentHint: true, OpenWorldHint: &no}
-	erases = mcp.ToolAnnotations{OpenWorldHint: &no}
+	no    = false
+	reads = mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &no}
+	adds  = mcp.ToolAnnotations{DestructiveHint: &no, OpenWorldHint: &no}
+	sets  = mcp.ToolAnnotations{IdempotentHint: true, OpenWorldHint: &no}
+	edits = mcp.ToolAnnotations{OpenWorldHint: &no}
 )
 
 type boardIn struct {
@@ -171,12 +171,12 @@ func Register(srv *mcp.Server, g *gorm.DB) {
 			l, err := cards.UpdateLine(ctx, g, uid, in.LineID, in.Text, sig, time.Now())
 			return changed("Updated on "+l.CardID, l, err)
 		})
-	add(srv, "move_line", "Move a task", "Move a task to the first free line of another card.", adds,
+	add(srv, "move_line", "Move a task", "Move a task to the first free line of another card.", edits,
 		func(ctx context.Context, uid string, in moveIn) (string, error) {
 			l, err := cards.MoveLine(ctx, g, uid, in.LineID, in.CardID, time.Now())
 			return changed("Moved to "+l.CardID, l, err)
 		})
-	add(srv, "carry_over", "Carry tasks forward", "Copy unfinished lines from an earlier Today card to a later one and mark the originals as migrated. Finished lines are skipped.", adds,
+	add(srv, "carry_over", "Carry tasks forward", "Copy unfinished lines from an earlier Today card to a later one and mark the originals as migrated. Finished lines are skipped.", edits,
 		func(ctx context.Context, uid string, in carryIn) (string, error) {
 			copies, err := cards.CarryOver(ctx, g, uid, in.FromCardID, in.ToDate, in.LineIDs, time.Now())
 			if err != nil {
@@ -192,7 +192,7 @@ func Register(srv *mcp.Server, g *gorm.DB) {
 			}
 			return fmt.Sprintf("%s now has %d of 3 dots.", c.ID, c.CardSignal), nil
 		})
-	add(srv, "delete_line", "Delete a task", "Delete a task for good. To finish one, use update_line with signal done instead.", erases,
+	add(srv, "delete_line", "Delete a task", "Delete a task for good. To finish one, use update_line with signal done instead.", edits,
 		func(ctx context.Context, uid string, in lineIn) (string, error) {
 			l, err := cards.DeleteLine(ctx, g, uid, in.LineID, time.Now())
 			return changed("Deleted from "+l.CardID, l, err)

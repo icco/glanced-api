@@ -3,10 +3,12 @@ package oauth
 import (
 	"crypto/rand"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 
 	"go.icco.me/glanced-api/internal/db"
@@ -21,13 +23,21 @@ var redirectHosts = []string{
 	"claude.com",
 }
 
+const (
+	maxRedirectLen = 512
+	// unusedClientTTL is how long a registration without grants is kept.
+	unusedClientTTL = 90 * 24 * time.Hour
+)
+
+// loopback leaves out [::1] because the approval page's form-action policy
+// cannot name an IPv6 host, so browsers would block the redirect.
 func loopback(u *url.URL) bool {
 	return u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1")
 }
 
 func allowedRedirect(raw string) bool {
 	u, err := url.Parse(raw)
-	if err != nil || u.Fragment != "" || u.User != nil {
+	if err != nil || len(raw) > maxRedirectLen || u.Fragment != "" || u.User != nil {
 		return false
 	}
 	return loopback(u) || (u.Scheme == "https" && u.Port() == "" && slices.Contains(redirectHosts, u.Hostname()))
@@ -107,6 +117,13 @@ func (s *Server) Register(w http.ResponseWriter, r *http.Request) {
 		h := hash(secret)
 		c.SecretHash = &h
 		out["client_secret"], out["client_secret_expires_at"] = secret, 0
+	}
+	err := s.DB.WithContext(r.Context()).Where("created_at < ?", s.Now().Add(-unusedClientTTL)).
+		Where("id NOT IN (SELECT client_id FROM oauth_grants) AND id NOT IN (SELECT client_id FROM oauth_codes)").
+		Delete(&db.OAuthClient{}).Error
+	if err != nil {
+		internal(w, r, fmt.Errorf("purge clients: %w", err))
+		return
 	}
 	if err := s.DB.WithContext(r.Context()).Create(c).Error; err != nil {
 		internal(w, r, err)

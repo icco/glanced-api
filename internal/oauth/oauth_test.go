@@ -130,7 +130,11 @@ func (e *env) signIn(t *testing.T) {
 
 func (e *env) decide(t *testing.T, path, decision string) url.Values {
 	t.Helper()
-	res := e.form(t, path, url.Values{"decision": {decision}})
+	var ada db.User
+	if err := e.g.Where("email = ?", "ada@example.com").Take(&ada).Error; err != nil {
+		t.Fatal(err)
+	}
+	res := e.form(t, path, url.Values{"decision": {decision}, "user": {ada.ID}})
 	u, err := url.Parse(res.header.Get("Location"))
 	if err != nil || res.code != http.StatusSeeOther || u.Query().Get("iss") != e.url || u.Query().Get("state") != "xyz&1" {
 		t.Fatalf("%s = %d %q", decision, res.code, res.header.Get("Location"))
@@ -308,6 +312,24 @@ func TestOAuthBadRequests(t *testing.T) {
 	}
 }
 
+func TestUnusedClientsArePurged(t *testing.T) {
+	e := setup(t)
+	e.signIn(t)
+	used, _ := e.connect(t, "none")
+	unused, _ := e.register(t, claudeRedirect, "none")
+	if err := e.g.Model(&db.OAuthClient{}).Where("true").Update("created_at", time.Now().AddDate(0, -4, 0)).Error; err != nil {
+		t.Fatal(err)
+	}
+	fresh, _ := e.register(t, claudeRedirect, "none")
+	var ids []string
+	if err := e.g.Model(&db.OAuthClient{}).Pluck("id", &ids).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(ids) != 2 || !slices.Contains(ids, used.Get("client_id")) || !slices.Contains(ids, fresh) || slices.Contains(ids, unused) {
+		t.Errorf("clients left = %v", ids)
+	}
+}
+
 func TestLoopbackClientMayChangePort(t *testing.T) {
 	e := setup(t)
 	e.signIn(t)
@@ -380,8 +402,8 @@ func TestPublicRefreshRotates(t *testing.T) {
 	if st != http.StatusOK || second.Refresh == first.Refresh || e.mcpStatus(t, second.Access) != http.StatusOK {
 		t.Fatalf("refresh = %d %+v", st, second)
 	}
-	if st, _ := refresh(first.Refresh); st != http.StatusOK {
-		t.Errorf("retry within the grace period = %d", st)
+	if st, retry := refresh(first.Refresh); st != http.StatusOK || retry.Refresh != second.Refresh {
+		t.Errorf("retry within the grace period = %d, same successor %v", st, retry.Refresh == second.Refresh)
 	}
 	if err := e.g.Model(&db.OAuthToken{}).Where("rotated_at IS NOT NULL").Update("rotated_at", time.Now().Add(-time.Minute)).Error; err != nil {
 		t.Fatal(err)

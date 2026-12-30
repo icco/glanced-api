@@ -88,6 +88,14 @@ func TestTools(t *testing.T) {
 	if err != nil || len(list.Tools) != 9 {
 		t.Fatalf("tools = %+v, %v", list, err)
 	}
+	readOnly := map[string]bool{"get_board": true, "get_card": true, "list_archive": true}
+	for _, tool := range list.Tools {
+		a := tool.Annotations
+		additive := a.DestructiveHint != nil && !*a.DestructiveHint
+		if a.ReadOnlyHint != readOnly[tool.Name] || additive != (tool.Name == "add_line") {
+			t.Errorf("%s hints = %+v", tool.Name, a)
+		}
+	}
 
 	engine := lineID(must("add_line", `{"card_id":"today:2026-03-14","text":"Oil the engine"}`, "Added to today:2026-03-14"))
 	notes := lineID(must("add_line", `{"card_id":"next","text":"Write notes"}`, `[empty] "Write notes"`))

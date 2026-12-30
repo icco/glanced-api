@@ -47,6 +47,8 @@ type OAuthToken struct {
 	GrantID   string     `gorm:"index;not null"`
 	ExpiresAt time.Time  `gorm:"index;not null"`
 	RotatedAt *time.Time // set once a refresh token has been replaced
+	// SuccessorKey and the token itself derive its replacement, so a retry gets the same one.
+	SuccessorKey string `gorm:"not null;default:''"`
 }
 
 // TableName names the table.

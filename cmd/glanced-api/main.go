@@ -103,10 +103,11 @@ func parseBaseURL(s string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("parse BASE_URL: %w", err)
 	}
-	if u.Host == "" || u.Path != "" || u.RawQuery != "" || (u.Scheme != "https" && u.Hostname() != "localhost") {
+	origin := u.Scheme + "://" + u.Host
+	if u.Host == "" || u.String() != origin || (u.Scheme != "https" && (u.Scheme != "http" || u.Hostname() != "localhost")) {
 		return "", errors.New("BASE_URL must be an https origin such as https://glanced.example.com")
 	}
-	return u.String(), nil
+	return origin, nil
 }
 
 func userCreate(ctx context.Context, g *gorm.DB, args []string, stdin io.Reader, stdout io.Writer) error {
