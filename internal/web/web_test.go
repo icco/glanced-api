@@ -3,6 +3,7 @@ package web_test
 import (
 	"context"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -368,5 +369,19 @@ func TestApproveApp(t *testing.T) {
 	q.Set("response_type", "token")
 	if res := do(t, h, http.MethodGet, "/oauth/authorize?"+q.Encode(), tok, nil); !strings.Contains(res.location, "error=unsupported_response_type") {
 		t.Errorf("bad response type went to %q", res.location)
+	}
+}
+
+func TestSignInLinksKeepNext(t *testing.T) {
+	_, h := setup(t)
+	next := "/oauth/authorize?" + url.Values{"client_id": {"claude"}, "redirect_uri": {"https://claude.ai/cb?a=1&b=2"}, "state": {"x&y"}}.Encode()
+	for from, to := range map[string]string{"/login": "/signup", "/signup": "/login"} {
+		page := do(t, h, http.MethodGet, from+"?next="+url.QueryEscape(next), "", nil).body
+		_, rest, ok := strings.Cut(page, `<a href="`+to)
+		link, _, _ := strings.Cut(rest, `"`)
+		u, err := url.Parse(to + html.UnescapeString(link))
+		if !ok || err != nil || u.Query().Get("next") != next {
+			t.Errorf("%s links to %s%s", from, to, link)
+		}
 	}
 }
