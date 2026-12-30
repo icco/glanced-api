@@ -28,7 +28,8 @@ func version() string {
 func mcpRoutes(r chi.Router, g *gorm.DB, as *oauth.Server) {
 	m := mcp.NewServer(&mcp.Implementation{Name: "glanced", Version: version()}, &mcp.ServerOptions{Instructions: tools.Instructions})
 	tools.Register(m, g)
-	stream := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return m }, &mcp.StreamableHTTPOptions{Stateless: true})
+	// Every request needs a bearer token, so DNS rebinding gains nothing, and the check breaks proxies on the same host.
+	stream := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return m }, &mcp.StreamableHTTPOptions{Stateless: true, DisableLocalhostProtection: true})
 	protect := auth.RequireBearerToken(as.Verify, &auth.RequireBearerTokenOptions{ResourceMetadataURL: as.ResourceMetadataURL(), Scopes: []string{oauth.Scope}})
 	r.Handle("/mcp", protect(http.MaxBytesHandler(stream, maxBody)))
 	as.Routes(r)

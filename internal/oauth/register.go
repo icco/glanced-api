@@ -119,7 +119,8 @@ func (s *Server) Register(w http.ResponseWriter, r *http.Request) {
 		out["client_secret"], out["client_secret_expires_at"] = secret, 0
 	}
 	err := s.DB.WithContext(r.Context()).Where("created_at < ?", s.Now().Add(-unusedClientTTL)).
-		Where("id NOT IN (SELECT client_id FROM oauth_grants) AND id NOT IN (SELECT client_id FROM oauth_codes)").
+		Where("id NOT IN (SELECT client_id FROM oauth_grants WHERE expires_at > ?)", s.Now()).
+		Where("id NOT IN (SELECT client_id FROM oauth_codes WHERE expires_at > ?)", s.Now()).
 		Delete(&db.OAuthClient{}).Error
 	if err != nil {
 		internal(w, r, fmt.Errorf("purge clients: %w", err))

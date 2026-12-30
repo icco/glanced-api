@@ -98,13 +98,19 @@ func RevokeSession(ctx context.Context, g *gorm.DB, userID, id string) error {
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrBadSessionID, err)
 	}
-	if err := g.WithContext(ctx).Where("user_id = ? AND token_hash = ?", userID, h).Delete(&db.Session{}).Error; err != nil {
-		return fmt.Errorf("revoke session: %w", err)
-	}
-	if err := g.WithContext(ctx).Where("user_id = ? AND id = ?", userID, id).Delete(&db.OAuthGrant{}).Error; err != nil {
-		return fmt.Errorf("disconnect app: %w", err)
-	}
-	return nil
+	return g.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("user_id = ? AND token_hash = ?", userID, h).Delete(&db.Session{}).Error; err != nil {
+			return fmt.Errorf("revoke session: %w", err)
+		}
+		grant := tx.Model(&db.OAuthGrant{}).Select("id").Where("user_id = ? AND id = ?", userID, id)
+		if err := tx.Where("grant_id IN (?)", grant).Delete(&db.OAuthToken{}).Error; err != nil {
+			return fmt.Errorf("delete app tokens: %w", err)
+		}
+		if err := tx.Where("user_id = ? AND id = ?", userID, id).Delete(&db.OAuthGrant{}).Error; err != nil {
+			return fmt.Errorf("disconnect app: %w", err)
+		}
+		return nil
+	})
 }
 
 func checkPassword(ctx context.Context, g *gorm.DB, userID, pw string) error {

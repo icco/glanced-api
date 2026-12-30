@@ -300,6 +300,7 @@ func TestOAuthBadRequests(t *testing.T) {
 	}
 	for extra, want := range map[string]string{
 		"&resource=https%3A%2F%2Felsewhere.example%2Fmcp": "invalid_target",
+		"&scope=admin": "invalid_scope",
 	} {
 		loc := e.send(t, http.MethodGet, authorizePath(id, claudeRedirect)+extra, "", "", "").header.Get("Location")
 		if !strings.HasPrefix(loc, claudeRedirect) || !strings.Contains(loc, "error="+want) {
@@ -317,6 +318,11 @@ func TestUnusedClientsArePurged(t *testing.T) {
 	e.signIn(t)
 	used, _ := e.connect(t, "none")
 	unused, _ := e.register(t, claudeRedirect, "none")
+	abandoned, _ := e.register(t, claudeRedirect, "none")
+	e.decide(t, authorizePath(abandoned, claudeRedirect), "allow")
+	if err := e.g.Model(&db.OAuthCode{}).Where("true").Update("expires_at", time.Now().Add(-time.Minute)).Error; err != nil {
+		t.Fatal(err)
+	}
 	if err := e.g.Model(&db.OAuthClient{}).Where("true").Update("created_at", time.Now().AddDate(0, -4, 0)).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -325,7 +331,7 @@ func TestUnusedClientsArePurged(t *testing.T) {
 	if err := e.g.Model(&db.OAuthClient{}).Pluck("id", &ids).Error; err != nil {
 		t.Fatal(err)
 	}
-	if len(ids) != 2 || !slices.Contains(ids, used.Get("client_id")) || !slices.Contains(ids, fresh) || slices.Contains(ids, unused) {
+	if len(ids) != 2 || !slices.Contains(ids, used.Get("client_id")) || !slices.Contains(ids, fresh) || slices.Contains(ids, unused) || slices.Contains(ids, abandoned) {
 		t.Errorf("clients left = %v", ids)
 	}
 }
@@ -478,6 +484,57 @@ func TestDisconnectFromDeviceList(t *testing.T) {
 	}
 	if st := e.mcpStatus(t, tok.Access); st != http.StatusUnauthorized {
 		t.Errorf("access after disconnect = %d", st)
+	}
+	var n int64
+	if err := e.g.Model(&db.OAuthToken{}).Count(&n).Error; err != nil || n != 0 {
+		t.Errorf("tokens left after disconnect = %d, %v", n, err)
+	}
+}
+
+func TestCodeOfDeletedUserIsRefused(t *testing.T) {
+	e := setup(t)
+	e.signIn(t)
+	id, _ := e.register(t, claudeRedirect, "none")
+	code := e.decide(t, authorizePath(id, claudeRedirect), "allow").Get("code")
+	if err := e.g.Where("true").Delete(&db.User{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	st, out := e.token(t, url.Values{"grant_type": {"authorization_code"}, "client_id": {id}, "code": {code}, "redirect_uri": {claudeRedirect}, "code_verifier": {verifier}})
+	if st != http.StatusBadRequest || out.Error != "invalid_grant" {
+		t.Errorf("redeem = %d %+v", st, out)
+	}
+}
+
+func TestExtraScopesAreIgnored(t *testing.T) {
+	e := setup(t)
+	e.signIn(t)
+	id, _ := e.register(t, claudeRedirect, "none")
+	if q := e.decide(t, authorizePath(id, claudeRedirect)+"&scope=cards+offline_access", "allow"); q.Get("code") == "" {
+		t.Errorf("extra scope = %v", q)
+	}
+}
+
+func TestProxyOnSameHost(t *testing.T) {
+	e := setup(t)
+	e.signIn(t)
+	_, tok := e.connect(t, "none")
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, e.url+"/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Host = "glanced.example.com"
+	req.Header.Set("Authorization", "Bearer "+tok.Access)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	resp, err := e.client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := resp.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("public host over loopback = %d", resp.StatusCode)
 	}
 }
 

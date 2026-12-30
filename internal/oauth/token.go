@@ -156,6 +156,13 @@ func (s *Server) redeem(ctx context.Context, c *db.OAuthClient, code, redirectUR
 	}
 	var t tokens
 	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		err := lockUser(tx, row.UserID)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return errBadGrant
+		}
+		if err != nil {
+			return err
+		}
 		g := &db.OAuthGrant{ID: hash(rand.Text()), ClientID: c.ID, UserID: row.UserID, ExpiresAt: s.Now().Add(RefreshTTL), CreatedAt: s.Now()}
 		if err := tx.Create(g).Error; err != nil {
 			return fmt.Errorf("save grant: %w", err)
@@ -226,6 +233,9 @@ func (s *Server) refresh(ctx context.Context, c *db.OAuthClient, token string) (
 func deleteGrant(tx *gorm.DB, id string) error {
 	if err := tx.Where("id = ?", id).Delete(&db.OAuthGrant{}).Error; err != nil {
 		return fmt.Errorf("delete grant: %w", err)
+	}
+	if err := tx.Where("grant_id = ?", id).Delete(&db.OAuthToken{}).Error; err != nil {
+		return fmt.Errorf("delete tokens: %w", err)
 	}
 	return nil
 }

@@ -19,6 +19,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 	"go.icco.me/gutil/logging"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"go.icco.me/glanced-api/internal/db"
 )
@@ -128,6 +129,16 @@ func (s *Server) client(ctx context.Context, id string) (*db.OAuthClient, error)
 		return nil, fmt.Errorf("load client: %w", err)
 	}
 	return &c, nil
+}
+
+// lockUser holds off account deletion until tx ends, so that nothing is
+// stored for a user who is gone.
+func lockUser(tx *gorm.DB, userID string) error {
+	var u db.User
+	if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).Select("id").Where("id = ?", userID).Take(&u).Error; err != nil {
+		return fmt.Errorf("lock user: %w", err)
+	}
+	return nil
 }
 
 func newSecret() string { return rand.Text() + rand.Text() }

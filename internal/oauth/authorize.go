@@ -6,6 +6,10 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
+	"strings"
+
+	"gorm.io/gorm"
 
 	"go.icco.me/glanced-api/internal/db"
 )
@@ -59,10 +63,19 @@ func (s *Server) ParseAuthorize(ctx context.Context, q url.Values) (*AuthorizeRe
 		return nil, s.refuse(a, "unsupported_response_type", "Only response_type=code is supported.")
 	case q.Get("code_challenge_method") != "S256" || !challengeRE.MatchString(a.CodeChallenge):
 		return nil, s.refuse(a, "invalid_request", "PKCE with code_challenge_method=S256 is required.")
+	case !grantable(q.Get("scope")):
+		return nil, s.refuse(a, "invalid_scope", "The only scope is "+Scope+".")
 	case !s.knownResource(q.Get("resource")):
 		return nil, s.refuse(a, "invalid_target", "Unknown resource.")
 	}
 	return a, nil
+}
+
+// grantable accepts requests that name Scope among others, since clients add
+// scopes such as offline_access. The token response says what was granted.
+func grantable(scope string) bool {
+	f := strings.Fields(scope)
+	return len(f) == 0 || slices.Contains(f, Scope)
 }
 
 func (s *Server) knownResource(r string) bool {
@@ -99,7 +112,13 @@ func (s *Server) Deny(a *AuthorizeRequest) string {
 func (s *Server) Approve(ctx context.Context, a *AuthorizeRequest, userID string) (string, error) {
 	code := newSecret()
 	row := &db.OAuthCode{Hash: hash(code), ClientID: a.ClientID, UserID: userID, RedirectURI: a.RedirectURI, CodeChallenge: a.CodeChallenge, ExpiresAt: s.Now().Add(codeTTL)}
-	if err := s.DB.WithContext(ctx).Create(row).Error; err != nil {
+	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := lockUser(tx, userID); err != nil {
+			return err
+		}
+		return tx.Create(row).Error
+	})
+	if err != nil {
 		return "", fmt.Errorf("save code: %w", err)
 	}
 	return s.back(a, url.Values{"code": {code}}), nil
