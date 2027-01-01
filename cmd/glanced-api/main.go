@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"strings"
@@ -43,11 +44,11 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer) 
 	if cmd != "serve" && cmd != "user" {
 		return fmt.Errorf("unknown command %q (want serve or user)", cmd)
 	}
-	url := os.Getenv("DATABASE_URL")
-	if url == "" {
+	dsn := os.Getenv("DATABASE_URL")
+	if dsn == "" {
 		return errors.New("DATABASE_URL is required")
 	}
-	g, err := db.Open(ctx, url)
+	g, err := db.Open(ctx, dsn)
 	if err != nil {
 		return err
 	}
@@ -75,7 +76,11 @@ func serve(ctx context.Context, g *gorm.DB) error {
 	if port == "" {
 		port = "8080"
 	}
-	srv := &http.Server{Addr: ":" + port, Handler: server.New(g, log.Desugar()), ReadHeaderTimeout: 10 * time.Second}
+	publicURL, err := parseBaseURL(os.Getenv("BASE_URL"))
+	if err != nil {
+		return err
+	}
+	srv := &http.Server{Addr: ":" + port, Handler: server.NewWithMCP(g, log.Desugar(), publicURL), ReadHeaderTimeout: 10 * time.Second}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()
 	log.Infow("listening", "port", port)
@@ -87,6 +92,22 @@ func serve(ctx context.Context, g *gorm.DB) error {
 	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	return srv.Shutdown(shutdownCtx)
+}
+
+// parseBaseURL checks the public address and drops any trailing slash.
+func parseBaseURL(s string) (string, error) {
+	if s == "" {
+		return "", nil
+	}
+	u, err := url.Parse(strings.TrimRight(s, "/"))
+	if err != nil {
+		return "", fmt.Errorf("parse BASE_URL: %w", err)
+	}
+	origin := u.Scheme + "://" + u.Host
+	if u.Host == "" || u.String() != origin || (u.Scheme != "https" && (u.Scheme != "http" || u.Hostname() != "localhost")) {
+		return "", errors.New("BASE_URL must be an https origin such as https://glanced.example.com")
+	}
+	return origin, nil
 }
 
 func userCreate(ctx context.Context, g *gorm.DB, args []string, stdin io.Reader, stdout io.Writer) error {

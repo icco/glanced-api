@@ -3,6 +3,7 @@ package web_test
 import (
 	"context"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +16,7 @@ import (
 	"go.icco.me/glanced-api/internal/auth"
 	"go.icco.me/glanced-api/internal/db"
 	"go.icco.me/glanced-api/internal/dbtest"
+	"go.icco.me/glanced-api/internal/oauth"
 	"go.icco.me/glanced-api/internal/web"
 )
 
@@ -327,6 +329,59 @@ func TestThemeCookie(t *testing.T) {
 		}
 		if want == "" && strings.Contains(body, `data-theme="`) {
 			t.Errorf("%q: unexpected data-theme attribute", cookie)
+		}
+	}
+}
+
+func TestApproveApp(t *testing.T) {
+	g := dbtest.New(t)
+	h := web.NewWithOAuth(g, oauth.New(g, "https://glanced.example.com"))
+	if err := g.Create(&db.OAuthClient{ID: "claude", Name: "<b>Claude</b>", RedirectURIs: []string{"https://claude.ai/cb"}, AuthMethod: "none"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	q := url.Values{"client_id": {"claude"}, "redirect_uri": {"https://claude.ai/cb"}, "response_type": {"code"}, "code_challenge": {strings.Repeat("A", 43)}, "code_challenge_method": {"S256"}}
+	path := "/oauth/authorize?" + q.Encode()
+
+	if res := do(t, h, http.MethodGet, path, "", nil); res.location != "/login?next="+url.QueryEscape(path) {
+		t.Errorf("signed out went to %q", res.location)
+	}
+	tok := signup(t, h)
+	if res := do(t, h, http.MethodGet, path, tok, nil); res.code != http.StatusOK || !strings.Contains(res.body, "&lt;b&gt;Claude&lt;/b&gt;") || !strings.Contains(res.body, "https://claude.ai") {
+		t.Errorf("page = %d %s", res.code, res.body)
+	}
+	u, err := auth.UserForToken(t.Context(), g, tok)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res := do(t, h, http.MethodPost, path, tok, url.Values{"decision": {"allow"}, "user": {"someone-else"}}); res.location != path {
+		t.Errorf("approval shown to another account went to %q", res.location)
+	}
+	for decision, want := range map[string]string{"allow": "https://claude.ai/cb?code=", "deny": "https://claude.ai/cb?error=access_denied", "": "https://claude.ai/cb?error=access_denied"} {
+		if res := do(t, h, http.MethodPost, path, tok, url.Values{"decision": {decision}, "user": {u.ID}}); res.code != http.StatusSeeOther || !strings.HasPrefix(res.location, want) {
+			t.Errorf("%q = %d %q", decision, res.code, res.location)
+		}
+	}
+	q.Set("client_id", "nobody")
+	if res := do(t, h, http.MethodGet, "/oauth/authorize?"+q.Encode(), tok, nil); res.code != http.StatusBadRequest || res.location != "" {
+		t.Errorf("unknown client = %d %q", res.code, res.location)
+	}
+	q.Set("client_id", "claude")
+	q.Set("response_type", "token")
+	if res := do(t, h, http.MethodGet, "/oauth/authorize?"+q.Encode(), tok, nil); !strings.Contains(res.location, "error=unsupported_response_type") {
+		t.Errorf("bad response type went to %q", res.location)
+	}
+}
+
+func TestSignInLinksKeepNext(t *testing.T) {
+	_, h := setup(t)
+	next := "/oauth/authorize?" + url.Values{"client_id": {"claude"}, "redirect_uri": {"https://claude.ai/cb?a=1&b=2"}, "state": {"x&y"}}.Encode()
+	for from, to := range map[string]string{"/login": "/signup", "/signup": "/login"} {
+		page := do(t, h, http.MethodGet, from+"?next="+url.QueryEscape(next), "", nil).body
+		_, rest, ok := strings.Cut(page, `<a href="`+to)
+		link, _, _ := strings.Cut(rest, `"`)
+		u, err := url.Parse(to + html.UnescapeString(link))
+		if !ok || err != nil || u.Query().Get("next") != next {
+			t.Errorf("%s links to %s%s", from, to, link)
 		}
 	}
 }

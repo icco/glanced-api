@@ -17,6 +17,7 @@ import (
 
 	"go.icco.me/glanced-api/internal/auth"
 	"go.icco.me/glanced-api/internal/db"
+	"go.icco.me/glanced-api/internal/oauth"
 	"go.icco.me/glanced-api/internal/syncer"
 	"go.icco.me/glanced-api/internal/web"
 )
@@ -33,8 +34,14 @@ type handler struct {
 	g *gorm.DB
 }
 
-// New returns the API handler.
+// New returns the API handler without the MCP endpoint.
 func New(g *gorm.DB, log *zap.Logger) http.Handler {
+	return NewWithMCP(g, log, "")
+}
+
+// NewWithMCP returns the API handler, serving MCP and its OAuth sign-in at the
+// public address baseURL. An empty baseURL leaves them out.
+func NewWithMCP(g *gorm.DB, log *zap.Logger, baseURL string) http.Handler {
 	h := &handler{g: g}
 	r := chi.NewRouter()
 	r.Use(logging.Middleware(log))
@@ -51,7 +58,12 @@ func New(g *gorm.DB, log *zap.Logger) http.Handler {
 		h.cardRoutes(r)
 		h.accountRoutes(r)
 	})
-	r.Mount("/", web.New(g))
+	var as *oauth.Server
+	if baseURL != "" {
+		as = oauth.New(g, baseURL)
+		mcpRoutes(r, g, as)
+	}
+	r.Mount("/", web.NewWithOAuth(g, as))
 	return otelhttp.NewHandler(r, "glanced-api", otelhttp.WithFilter(func(req *http.Request) bool {
 		switch req.URL.Path {
 		case "/healthz", "/metrics":

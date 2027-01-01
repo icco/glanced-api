@@ -1,5 +1,5 @@
 // Package cards reads and changes Today, Next, and Someday cards for the web
-// UI, following the same rules as the phone's card repository.
+// UI and MCP tools, following the same rules as the phone's card repository.
 package cards
 
 import (
@@ -14,7 +14,7 @@ import (
 // LinesPerCard is how many slots a card has. Positions at or above it are overflow.
 const LinesPerCard = 10
 
-// DeviceID is the device_id stamped on every row the web UI writes.
+// DeviceID is the device_id stamped on every row written through this package.
 const DeviceID = "web"
 
 // ErrNotFound is returned for a line that is missing, deleted, or owned by someone else.

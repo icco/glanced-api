@@ -1,8 +1,9 @@
 {{define "content"}}
 <form method="post" action="/login">
-<label>Email <input type="email" name="email" value="{{.Email}}" required autocomplete="email"></label>
+{{with .Next}}<input type="hidden" name="next" value="{{.}}">
+{{end}}<label>Email <input type="email" name="email" value="{{.Email}}" required autocomplete="email"></label>
 <label>Password <input type="password" name="password" required autocomplete="current-password"></label>
 <button type="submit">Sign in</button>
 </form>
-<p>New here? <a href="/signup">Create an account</a>.</p>
+<p>New here? <a href="/signup{{with .Next}}?next={{.}}{{end}}">Create an account</a>.</p>
 {{end}}
