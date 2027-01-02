@@ -54,10 +54,11 @@ func (s *Server) ParseAuthorize(ctx context.Context, q url.Values) (*AuthorizeRe
 	if err != nil {
 		return nil, err
 	}
-	a := &AuthorizeRequest{ClientID: c.ID, ClientName: c.Name, RedirectURI: q.Get("redirect_uri"), State: q.Get("state"), CodeChallenge: q.Get("code_challenge")}
-	if !registeredRedirect(c.RedirectURIs, a.RedirectURI) {
+	redirect, ok := registeredRedirect(c.RedirectURIs, q.Get("redirect_uri"))
+	if !ok {
 		return nil, ErrUnknownClient
 	}
+	a := &AuthorizeRequest{ClientID: c.ID, ClientName: c.Name, RedirectURI: redirect, State: q.Get("state"), CodeChallenge: q.Get("code_challenge")}
 	switch {
 	case q.Get("response_type") != "code":
 		return nil, s.refuse(a, "unsupported_response_type", "Only response_type=code is supported.")
