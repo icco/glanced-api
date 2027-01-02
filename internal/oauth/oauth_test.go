@@ -346,6 +346,37 @@ func TestLoopbackClientMayChangePort(t *testing.T) {
 	}
 }
 
+func TestLoopbackRedirectMatchesRegistration(t *testing.T) {
+	e := setup(t)
+	e.signIn(t)
+	id, _ := e.register(t, "http://127.0.0.1:19876/cb", "none")
+	var ada db.User
+	if err := e.g.Where("email = ?", "ada@example.com").Take(&ada).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, redirect := range []string{"http://127.0.0.1:19876/cb", "http://127.0.0.1:40123/cb", "http://127.0.0.1:65535/cb", "http://127.0.0.1/cb"} {
+		res := e.form(t, authorizePath(id, redirect), url.Values{"decision": {"allow"}, "user": {ada.ID}})
+		to, query, _ := strings.Cut(res.header.Get("Location"), "?")
+		if res.code != http.StatusSeeOther || to != redirect {
+			t.Errorf("%s = %d %q", redirect, res.code, to)
+			continue
+		}
+		q, err := url.ParseQuery(query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st, out := e.token(t, url.Values{"grant_type": {"authorization_code"}, "client_id": {id}, "redirect_uri": {redirect}, "code_verifier": {verifier}, "code": {q.Get("code")}}); st != http.StatusOK {
+			t.Errorf("%s: token = %d %+v", redirect, st, out)
+		}
+	}
+	for _, redirect := range []string{"http://127.0.0.1:65536/cb", "http://127.0.0.1:40123/other", "http://localhost:40123/cb", "http://127.0.0.1:40123/cb?a=b", "http://127.0.0.1:40123/cb?", "https://127.0.0.1:40123/cb"} {
+		res := e.send(t, http.MethodGet, authorizePath(id, redirect), "", "", "")
+		if res.code != http.StatusBadRequest || res.header.Get("Location") != "" {
+			t.Errorf("%s = %d %q", redirect, res.code, res.header.Get("Location"))
+		}
+	}
+}
+
 func TestCodeIsBoundAndSingleUse(t *testing.T) {
 	e := setup(t)
 	e.signIn(t)

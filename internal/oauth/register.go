@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -43,23 +44,37 @@ func allowedRedirect(raw string) bool {
 	return loopback(u) || (u.Scheme == "https" && u.Port() == "" && slices.Contains(redirectHosts, u.Hostname()))
 }
 
-// registeredRedirect reports whether raw is one of the client's redirect
-// URIs. Loopback URIs may use any port, since native apps pick a free one.
-func registeredRedirect(registered []string, raw string) bool {
+// registeredRedirect returns the client's registered redirect URI that raw
+// names. Loopback URIs may use any port, since native apps pick a free one.
+func registeredRedirect(registered []string, raw string) (string, bool) {
 	if !allowedRedirect(raw) {
-		return false
+		return "", false
 	}
-	if slices.Contains(registered, raw) {
-		return true
+	if i := slices.Index(registered, raw); i >= 0 {
+		return registered[i], true
 	}
 	u, err := url.Parse(raw)
 	if err != nil || !loopback(u) {
-		return false
+		return "", false
 	}
-	return slices.ContainsFunc(registered, func(reg string) bool {
+	for _, reg := range registered {
 		v, err := url.Parse(reg)
-		return err == nil && loopback(v) && v.Hostname() == u.Hostname() && v.EscapedPath() == u.EscapedPath() && v.RawQuery == u.RawQuery
-	})
+		if err != nil || !loopback(v) {
+			continue
+		}
+		v.Host = v.Hostname()
+		if u.Port() != "" {
+			port, err := strconv.ParseUint(u.Port(), 10, 16)
+			if err != nil {
+				return "", false
+			}
+			v.Host += ":" + strconv.FormatUint(port, 10)
+		}
+		if to := v.String(); to == raw {
+			return to, true
+		}
+	}
+	return "", false
 }
 
 func cleanName(s string) string {
